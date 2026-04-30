@@ -10,6 +10,9 @@
       "eas": {
         "projectId": "c4606ddf-50f1-4b4c-a928-610a740c027c"
       }
+    },
+    "android": {
+      "package": "com.sweet1k.visionbridge"
     }
   }
 }

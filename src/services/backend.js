@@ -2,7 +2,7 @@
 // ⚠️  Set this to your current Flask server LAN IP.
 // Your IP can change between Wi-Fi reconnects (e.g., 192.168.1.6 -> 192.168.1.2).
 // this should be the ip address of where the flask server is running
-export const API_BASE_URL = 'http://192.168.1.5:5001';
+export const API_BASE_URL = 'http://10.92.178.146:5001';
 
 // ── Health check ─────────────────────────────────────────────────────────────
 export const checkHealth = async (timeoutMs = 4000) => {

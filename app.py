@@ -61,22 +61,29 @@ except (ImportError, Exception) as e:
     print(f"GPIO not available or error: {e}")
 
 
+# Push tokens registered by family app (stored as list per glassId)
+push_tokens=defaultdict(set)
+
 # ---------- PUSH NOTIFICATION ----------
-def send_expo_push(token,title,body,data=None):
-    try:
-        requests.post(
-            "https://exp.host/--/api/v2/push/send",
-            json={
-                "to":token,
-                "title":title,
-                "body":body,
-                "sound":"default",
-                "data":data or {}
-            },
-            timeout=8
-        )
-    except Exception as e:
-        print('Push error:',e)
+def send_expo_push(glassId,title,body,data=None):
+    # Get copy of tokens to avoid modification during iteration
+    tokens = list(push_tokens.get(glassId, []))
+    print(f"Sending push to {len(tokens)} devices for {glassId}")
+    for token in tokens:
+        try:
+            requests.post(
+                "https://exp.host/--/api/v2/push/send",
+                json={
+                    "to":token,
+                    "title":title,
+                    "body":body,
+                    "sound":"default",
+                    "data":data or {}
+                },
+                timeout=8
+            )
+        except Exception as e:
+            print(f'Push error for token {token}:',e)
 
 
 @app.route('/push/register',methods=['POST'])
@@ -88,7 +95,8 @@ def register_push():
     if not glassId or not token:
         return jsonify({'error':'bad payload'}),400
 
-    push_tokens[glassId]=token
+    push_tokens[glassId].add(token)
+    print(f"PI: Registered token for {glassId}. Total tokens: {len(push_tokens[glassId])}")
     return jsonify({'ok':True})
 
 
@@ -108,25 +116,29 @@ def request_help():
             'startedAt':int(time.time()*1000)
         }
 
-    token=push_tokens.get(glassId)
-
-    if token:
-        send_expo_push(
-            token,
-            'VisionBridge Emergency',
-            'Ahmed requests assistance. Tap to join.',
-            {
-              'screen':'FamilyHelpCall',
-              'sessionId':help_session['sessionId']
-            }
-        )
+    send_expo_push(
+        glassId,
+        'VisionBridge Emergency',
+        'Ahmed requests assistance. Tap to join.',
+        {
+          'screen':'FamilyHelpCall',
+          'sessionId':help_session['sessionId']
+        }
+    )
 
     return jsonify(help_session)
 
 
 @app.route('/help/active')
 def active_help():
+    global help_session
+    glassId = request.args.get('glassId')
+    
     if not help_session:
+        return jsonify({'active':False})
+    
+    # If a specific glassId is requested, filter for it
+    if glassId and help_session.get('glassId') != glassId:
         return jsonify({'active':False})
 
     return jsonify({
@@ -260,30 +272,45 @@ def latest_frame():
 # ---------- AUDIO TALKBACK ----------
 @app.route('/help/audio',methods=['POST'])
 def push_audio():
+    sessionId=request.form.get('sessionId')
+    sender=request.form.get('sender')
+    f=request.files.get('audio')
+    
+    if not sessionId or not f:
+        return jsonify({'error':'missing data'}),400
+        
+    data = f.read()
+    b64_data=base64.b64encode(data).decode()
+    
+    # Optional: transcribe blind audio to check for commands like "end"
+    transcript = ""
+    if sender == 'blind':
+        try:
+            # We need to save to temp file for whisper
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as tmp:
+                tmp.write(data)
+                tmp_path = tmp.name
+            res = whisper_model.transcribe(tmp_path)
+            transcript = res.get("text", "")
+            os.unlink(tmp_path)
+        except Exception as e:
+            print(f"Internal transcription error: {e}")
 
-    if 'audio' not in request.files:
-        return jsonify({'error':'missing audio'}),400
-
-    sid=request.form['sessionId']
-    sender=request.form['sender']
-    mime=request.form.get('mime','audio/wav')
-
-    data=request.files['audio'].read()
-
-    msgs=help_audio[sid]
-
-    msgs.append({
-      'id':len(msgs)+1,
-      'sender':sender,
-      'mime':mime,
-      'b64':base64.b64encode(data).decode(),
-      'ts':int(time.time()*1000)
-    })
+    msgs=help_audio[sessionId]
+    msg={
+        'id':len(msgs)+1,
+        'sender':sender,
+        'b64':b64_data,
+        'mime':f.content_type or 'audio/wav',
+        'ts':int(time.time()*1000),
+        'transcript': transcript
+    }
+    msgs.append(msg)
 
     if len(msgs)>50:
         del msgs[:20]
 
-    return jsonify({'ok':True})
+    return jsonify({'ok':True, 'transcript': transcript})
 
 
 @app.route('/help/audio/pull')

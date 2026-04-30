@@ -42,6 +42,7 @@ export default function BlindHelpCallScreen({ navigation, route }) {
   const cameraRef = useRef(null);
   const frameTimer = useRef(null);
   const audioPollTimer = useRef(null);
+  const autoMicTimer = useRef(null);
   const recordingRef = useRef(null);
   const lastAudioTs = useRef(0);
   const playingRef = useRef(false);
@@ -49,15 +50,74 @@ export default function BlindHelpCallScreen({ navigation, route }) {
   const [status, setStatus] = useState('Waiting for family...');
   const [recording, setRecording] = useState(false);
 
+  // ── Voice End Call Handler ──
+  const endCall = async () => {
+    try {
+      await endHelpSession(sessionId, 'blind');
+    } catch {
+      // ignore
+    }
+    Speech.speak('Help call ended');
+    navigation.replace('BlindHome', { glassId });
+  };
+
+  // ── Auto Microphone Loop (Hands-free) ──
+  const startAutoMic = async () => {
+    if (recordingRef.current || !sessionId) return;
+    try {
+      const { recording: rec } = await Audio.Recording.createAsync(RECORDING_OPTIONS);
+      recordingRef.current = rec;
+      setRecording(true);
+      
+      // Record for 3.5 seconds, then send and restart
+      autoMicTimer.current = setTimeout(async () => {
+        if (!recordingRef.current) return;
+        try {
+          const r = recordingRef.current;
+          recordingRef.current = null;
+          setRecording(false);
+          await r.stopAndUnloadAsync();
+          const uri = r.getURI();
+          if (uri && sessionId) {
+            const res = await pushHelpAudio(sessionId, 'blind', uri);
+            // Check if user said "end" in their audio
+            if (res?.transcript?.toLowerCase().includes('end')) {
+              endCall();
+              return;
+            }
+          }
+          // Restart loop if still in call
+          if (sessionId) startAutoMic();
+        } catch {
+          if (sessionId) startAutoMic();
+        }
+      }, 3500);
+    } catch {
+      setRecording(false);
+    }
+  };
+
   useEffect(() => {
     requestCamPerm();
-    Audio.requestPermissionsAsync();
-    Audio.setAudioModeAsync({
-      allowsRecordingIOS: true,
-      playsInSilentModeIOS: true,
-      shouldDuckAndroid: true,
-      playThroughEarpieceAndroid: false,
-    });
+    (async () => {
+      await Audio.requestPermissionsAsync();
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: true,
+        playsInSilentModeIOS: true,
+        shouldDuckAndroid: true,
+        playThroughEarpieceAndroid: false,
+      });
+      // Start the mic automatically
+      startAutoMic();
+    })();
+
+    return () => {
+      clearTimeout(autoMicTimer.current);
+      if (recordingRef.current) {
+        recordingRef.current.stopAndUnloadAsync().catch(() => {});
+        recordingRef.current = null;
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -108,43 +168,7 @@ export default function BlindHelpCallScreen({ navigation, route }) {
       clearInterval(frameTimer.current);
       clearInterval(audioPollTimer.current);
     };
-  }, [sessionId]);
-
-  const onHoldStart = async () => {
-    try {
-      const { recording: rec } = await Audio.Recording.createAsync(RECORDING_OPTIONS);
-      recordingRef.current = rec;
-      setRecording(true);
-      setStatus('Recording message...');
-    } catch {
-      setRecording(false);
-    }
-  };
-
-  const onHoldEnd = async () => {
-    setRecording(false);
-    const rec = recordingRef.current;
-    recordingRef.current = null;
-    if (!rec) return;
-    try {
-      await rec.stopAndUnloadAsync();
-      const uri = rec.getURI();
-      if (uri && sessionId) await pushHelpAudio(sessionId, 'blind', uri);
-      setStatus('Message sent');
-    } catch {
-      setStatus('Failed sending message');
-    }
-  };
-
-  const endCall = async () => {
-    try {
-      await endHelpSession(sessionId, 'blind');
-    } catch {
-      // ignore
-    }
-    Speech.speak('Help call ended');
-    navigation.replace('BlindHome', { glassId });
-  };
+  }, [sessionId, glassId]); // Added glassId to dependencies as it's used in endCall
 
   if (!camPerm) {
     return <View style={styles.center}><ActivityIndicator color={COLORS.cyan} /></View>;
@@ -166,14 +190,16 @@ export default function BlindHelpCallScreen({ navigation, route }) {
       <SafeAreaView style={styles.safe}>
         <Text style={styles.title}>Emergency Help Call</Text>
         <Text style={styles.sub}>{status}</Text>
+        
+        <View style={styles.micIndicator}>
+          <View style={[styles.micDot, recording && styles.micDotActive]} />
+          <Text style={styles.micText}>
+            {recording ? 'Microphone is LIVE' : 'Connecting Audio...'}
+          </Text>
+        </View>
+
         <View style={styles.bottom}>
-          <TouchableOpacity
-            style={[styles.holdBtn, recording && { borderColor: COLORS.danger }]}
-            onPressIn={onHoldStart}
-            onPressOut={onHoldEnd}
-          >
-            <Text style={styles.holdTxt}>{recording ? 'Recording...' : 'Hold to Talk'}</Text>
-          </TouchableOpacity>
+          <Text style={styles.voiceHint}>Say "End" to stop the call</Text>
           <TouchableOpacity style={styles.endBtn} onPress={endCall}>
             <Text style={styles.endTxt}>End Call</Text>
           </TouchableOpacity>
@@ -189,12 +215,16 @@ const styles = StyleSheet.create({
   safe: { flex: 1, paddingHorizontal: SPACING.md, paddingTop: SPACING.sm },
   title: { color: COLORS.text, fontSize: 22, fontWeight: '800' },
   sub: { color: COLORS.textSub, marginTop: 8, fontSize: 14 },
-  bottom: { marginTop: 'auto', marginBottom: 40, gap: 12 },
-  holdBtn: {
-    borderWidth: 2, borderColor: COLORS.cyan, borderRadius: RADIUS.lg,
-    paddingVertical: 16, alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.5)',
+  micIndicator: {
+    flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.6)',
+    padding: 12, borderRadius: RADIUS.md, marginTop: 20, alignSelf: 'flex-start',
+    gap: 10,
   },
-  holdTxt: { color: COLORS.text, fontWeight: '700', fontSize: 16 },
+  micDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#555' },
+  micDotActive: { backgroundColor: COLORS.danger },
+  micText: { color: COLORS.text, fontSize: 14, fontWeight: '600' },
+  voiceHint: { color: COLORS.textSub, textAlign: 'center', marginBottom: 10, fontSize: 12 },
+  bottom: { marginTop: 'auto', marginBottom: 40, gap: 12 },
   endBtn: {
     borderWidth: 1, borderColor: COLORS.danger, borderRadius: RADIUS.lg,
     paddingVertical: 14, alignItems: 'center', backgroundColor: 'rgba(255,0,0,0.18)',

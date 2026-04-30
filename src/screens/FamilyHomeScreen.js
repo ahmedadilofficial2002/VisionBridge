@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
-  StatusBar, Animated, RefreshControl,
+  StatusBar, Animated, RefreshControl, Vibration,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
@@ -52,6 +52,7 @@ export default function FamilyHomeScreen({ navigation, route }) {
   const [lastUpdated,  setLastUpdated]  = useState(null);
   const [connected,    setConnected]    = useState(true);
   const [helpSession,  setHelpSession]  = useState(null);
+  const [notifCount,   setNotifCount]   = useState(0);
 
   const pollRef = useRef(null);
 
@@ -93,9 +94,19 @@ export default function FamilyHomeScreen({ navigation, route }) {
           const { status } = await Notifications.requestPermissionsAsync();
           finalStatus = status;
         }
-        if (finalStatus !== 'granted') return;
+        if (finalStatus !== 'granted') {
+          console.warn('[VB] Notification permission not granted');
+          return;
+        }
 
-        const token = (await Notifications.getExpoPushTokenAsync()).data;
+        const projectId = Constants.expoConfig?.extra?.eas?.projectId;
+        if (!projectId) {
+          console.warn('[VB] No EAS Project ID found in app.json. Push tokens cannot be generated.');
+          return;
+        }
+
+        const token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+        console.log('[VB] Push Token:', token);
         await registerPushToken(glassId, token);
       } catch (err) {
         console.warn('[VB] Push token registration failed:', err.message);
@@ -119,13 +130,18 @@ export default function FamilyHomeScreen({ navigation, route }) {
     const timer = setInterval(async () => {
       try {
         const r = await getActiveHelpSession(glassId);
+        if (r?.active && !helpSession) {
+          // New emergency detected
+          setNotifCount(prev => prev + 1);
+          Vibration.vibrate([0, 500, 200, 500]); // Heavy vibration for emergency
+        }
         setHelpSession(r?.active ? r.session : null);
       } catch {
         setHelpSession(null);
       }
-    }, 1800);
+    }, 1200); // Poll faster (1.2s) for emergencies
     return () => clearInterval(timer);
-  }, [glassId]);
+  }, [glassId, helpSession]);
 
   const onRefresh = () => fetchLogs(false);
 
@@ -155,6 +171,20 @@ export default function FamilyHomeScreen({ navigation, route }) {
           <Text style={styles.badge}>FAMILY</Text>
           <Text style={styles.title}>{t('familyPanel')}</Text>
         </View>
+        
+        {/* Notification Bell */}
+        <TouchableOpacity 
+          style={styles.notifBtn} 
+          onPress={() => setNotifCount(0)}
+        >
+          <Text style={styles.notifIcon}>🔔</Text>
+          {notifCount > 0 && (
+            <View style={styles.notifBadge}>
+              <Text style={styles.notifBadgeText}>{notifCount}</Text>
+            </View>
+          )}
+        </TouchableOpacity>
+
         <TouchableOpacity onPress={onRefresh} style={styles.refreshBtn}>
           <Text style={styles.refreshText}>↻</Text>
         </TouchableOpacity>
@@ -181,7 +211,10 @@ export default function FamilyHomeScreen({ navigation, route }) {
       {helpSession && (
         <TouchableOpacity
           style={styles.helpBanner}
-          onPress={() => navigation.navigate('FamilyHelpCall', { session: helpSession, glassId })}
+          onPress={() => {
+            setNotifCount(0);
+            navigation.navigate('FamilyHelpCall', { session: helpSession, glassId });
+          }}
         >
           <Text style={styles.helpTitle}>🚨 Help Request Incoming</Text>
           <Text style={styles.helpSub}>Tap to join live assist call</Text>
@@ -244,6 +277,31 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   backArrow: { color: COLORS.text, fontSize: 18 },
+  notifBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+  },
+  notifIcon: { fontSize: 20 },
+  notifBadge: {
+    position: 'absolute',
+    top: 2,
+    right: 2,
+    backgroundColor: COLORS.danger,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+    borderWidth: 2,
+    borderColor: COLORS.bg,
+  },
+  notifBadgeText: { color: '#fff', fontSize: 10, fontWeight: '800' },
   badge: {
     color: COLORS.purple,
     fontSize: 10,
