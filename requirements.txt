@@ -1,0 +1,10 @@
+# VisionBridge · Flask backend requirements
+flask>=3.1.0
+flask-cors>=5.0.0
+requests>=2.32.0
+cachetools>=5.5.0
+openai-whisper>=20250625
+gpiozero>=2.0.1
+RPi.GPIO>=0.7.1
+SpeechRecognition>=3.10.0
+PyAudio>=0.2.13

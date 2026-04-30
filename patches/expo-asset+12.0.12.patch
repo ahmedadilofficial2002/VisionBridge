@@ -1,0 +1,84 @@
+diff --git a/node_modules/expo-asset/build/AssetUris.js b/node_modules/expo-asset/build/AssetUris.js
+index 54cc343..c8797d7 100644
+--- a/node_modules/expo-asset/build/AssetUris.js
++++ b/node_modules/expo-asset/build/AssetUris.js
+@@ -34,7 +34,10 @@ export function getFileExtension(url) {
+  */
+ export function getManifestBaseUrl(manifestUrl) {
+     const urlObject = new URL(manifestUrl);
+-    let nextProtocol = urlObject.protocol;
++    // Some React Native URL polyfills expose `protocol`, `pathname`, `search`, and `hash` as read-only.
++    // Avoid mutating the URL object and instead derive the base URL from the serialized href.
++    const protocol = urlObject.protocol;
++    let nextProtocol = protocol;
+     // Change the scheme to http(s) if it is exp(s)
+     if (nextProtocol === 'exp:') {
+         nextProtocol = 'http:';
+@@ -42,16 +45,12 @@ export function getManifestBaseUrl(manifestUrl) {
+     else if (nextProtocol === 'exps:') {
+         nextProtocol = 'https:';
+     }
+-    urlObject.protocol = nextProtocol;
+-    // Trim filename, query parameters, and fragment, if any
+-    const directory = urlObject.pathname.substring(0, urlObject.pathname.lastIndexOf('/') + 1);
+-    urlObject.pathname = directory;
+-    urlObject.search = '';
+-    urlObject.hash = '';
+-    // The URL spec doesn't allow for changing the protocol to `http` or `https`
+-    // without a port set so instead, we'll just swap the protocol manually.
+-    return urlObject.protocol !== nextProtocol
+-        ? urlObject.href.replace(urlObject.protocol, nextProtocol)
+-        : urlObject.href;
++    // Remove query params + fragment.
++    let href = urlObject.href.split('#')[0].split('?')[0];
++    // Remove filename (keep trailing slash).
++    const slash = href.lastIndexOf('/');
++    href = slash >= 0 ? href.slice(0, slash + 1) : href;
++    // Swap protocol when normalizing exp/exps → http/https.
++    return protocol !== nextProtocol ? href.replace(protocol, nextProtocol) : href;
+ }
+ //# sourceMappingURL=AssetUris.js.map
+\ No newline at end of file
+diff --git a/node_modules/expo-asset/src/AssetUris.ts b/node_modules/expo-asset/src/AssetUris.ts
+index b3810c7..a17a007 100644
+--- a/node_modules/expo-asset/src/AssetUris.ts
++++ b/node_modules/expo-asset/src/AssetUris.ts
+@@ -40,24 +40,23 @@ export function getFileExtension(url: string): string {
+ export function getManifestBaseUrl(manifestUrl: string): string {
+   const urlObject = new URL(manifestUrl);
+ 
+-  let nextProtocol = urlObject.protocol;
+-  // Change the scheme to http(s) if it is exp(s)
++  // Some React Native URL polyfills expose `protocol`, `pathname`, `search`, and `hash` as read-only.
++  // Avoid mutating the URL object and instead derive the base URL from the serialized href.
++
++  const protocol = urlObject.protocol;
++  let nextProtocol = protocol;
+   if (nextProtocol === 'exp:') {
+     nextProtocol = 'http:';
+   } else if (nextProtocol === 'exps:') {
+     nextProtocol = 'https:';
+   }
+-  urlObject.protocol = nextProtocol;
+-
+-  // Trim filename, query parameters, and fragment, if any
+-  const directory = urlObject.pathname.substring(0, urlObject.pathname.lastIndexOf('/') + 1);
+-  urlObject.pathname = directory;
+-  urlObject.search = '';
+-  urlObject.hash = '';
+-
+-  // The URL spec doesn't allow for changing the protocol to `http` or `https`
+-  // without a port set so instead, we'll just swap the protocol manually.
+-  return urlObject.protocol !== nextProtocol
+-    ? urlObject.href.replace(urlObject.protocol, nextProtocol)
+-    : urlObject.href;
++
++  // Remove query params + fragment.
++  let href = urlObject.href.split('#')[0].split('?')[0];
++  // Remove filename (keep trailing slash).
++  const slash = href.lastIndexOf('/');
++  href = slash >= 0 ? href.slice(0, slash + 1) : href;
++
++  // Swap protocol when normalizing exp/exps → http/https.
++  return protocol !== nextProtocol ? href.replace(protocol, nextProtocol) : href;
+ }

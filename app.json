@@ -1,0 +1,15 @@
+{
+  "expo": {
+    "name": "VisionBridge",
+    "slug": "visionbridge",
+    "plugins": [
+      "expo-asset",
+      "expo-speech-recognition"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "c4606ddf-50f1-4b4c-a928-610a740c027c"
+      }
+    }
+  }
+}

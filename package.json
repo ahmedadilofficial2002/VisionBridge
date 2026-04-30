@@ -1,0 +1,37 @@
+{
+  "name": "visionbridge",
+  "version": "1.0.0",
+  "main": "expo/AppEntry",
+  "scripts": {
+    "start": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "web": "expo start --web",
+    "postinstall": "patch-package"
+  },
+  "dependencies": {
+    "@react-navigation/native": "^7.0.0",
+    "@react-navigation/native-stack": "^7.0.0",
+    "expo": "~54.0.33",
+    "expo-asset": "~12.0.12",
+    "expo-av": "~16.0.8",
+    "expo-camera": "~17.0.10",
+    "expo-dev-client": "~6.0.21",
+    "expo-image-manipulator": "~14.0.8",
+    "expo-localization": "~17.0.8",
+    "expo-notifications": "~0.32.17",
+    "expo-speech": "~14.0.8",
+    "expo-speech-recognition": "^0.2.0",
+    "i18next": "^24.0.0",
+    "react": "19.1.0",
+    "react-i18next": "^15.0.0",
+    "react-native": "0.81.5",
+    "react-native-safe-area-context": "~5.6.0",
+    "react-native-screens": "~4.16.0"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.25.2",
+    "patch-package": "^8.0.0"
+  },
+  "private": true
+}
