@@ -1,6 +1,8 @@
+#app.py
+
 import os,time,uuid,base64,threading,tempfile,hashlib
 from collections import defaultdict,deque
-from flask import Flask,request,jsonify
+from flask import Flask,request,jsonify,send_file
 from flask_cors import CORS
 import requests
 import whisper
@@ -74,11 +76,13 @@ def send_expo_push(glassId,title,body,data=None):
             requests.post(
                 "https://exp.host/--/api/v2/push/send",
                 json={
-                    "to":token,
-                    "title":title,
-                    "body":body,
-                    "sound":"default",
-                    "data":data or {}
+                    "to": token,
+                    "title": title,
+                    "body": body,
+                    "sound": "default",
+                    "priority": "high",
+                    "badge": 1,
+                    "data": data or {}
                 },
                 timeout=8
             )
@@ -157,9 +161,9 @@ def detect():
 
     # Dynamic prompt based on language
     prompts = {
-        'ar': f"أنت مساعد بصري. السؤال: {q}. أجب باللغة العربية باختصار.",
-        'fr': f"Vous êtes un assistant visuel. Question: {q}. Répondez en français de manière concise.",
-        'en': f"You are a visual assistant. Question: {q}. Answer concisely in English."
+        'ar': f"أنت مساعد بصري للأشخاص المكفوفين. صف ما تراه بدقة، بما في ذلك الأشياء والأشخاص وتعبيرات وجوههم (سعيد، حزين، غاضب، إلخ). السؤال: {q}. أجب باختصار.",
+        'fr': f"Vous êtes un assistant visuel pour aveugles. Décrivez ce que vous voyez, y compris les objets, les personnes et leurs expressions faciales (joyeux, triste, en colère, etc.). Question: {q}. Répondez de manière concise.",
+        'en': f"You are a visual assistant for the blind. Describe the scene accurately, including objects, people, and their facial expressions (happy, sad, angry, etc.). Question: {q}. Answer concisely."
     }
     prompt = prompts.get(lang, prompts['en'])
 
@@ -280,6 +284,28 @@ def push_audio():
         return jsonify({'error':'missing data'}),400
         
     data = f.read()
+    mime = f.content_type or 'audio/wav'
+    
+    if sender == 'family':
+        # Convert family .m4a to .wav so Pi can play it with aplay
+        import subprocess
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".m4a") as tmp_in:
+            tmp_in.write(data)
+            tmp_in_path = tmp_in.name
+        tmp_out_path = tmp_in_path + ".wav"
+        try:
+            subprocess.run(["ffmpeg", "-y", "-i", tmp_in_path, "-ar", "16000", "-ac", "1", tmp_out_path], check=True, capture_output=True)
+            with open(tmp_out_path, 'rb') as f_wav:
+                data = f_wav.read()
+            mime = "audio/wav"
+        except Exception as e:
+            print(f"FFmpeg conversion error: {e}")
+        finally:
+            if os.path.exists(tmp_in_path): os.unlink(tmp_in_path)
+            if os.path.exists(tmp_out_path): os.unlink(tmp_out_path)
+    elif sender == 'blind':
+        mime = "audio/wav"
+
     b64_data=base64.b64encode(data).decode()
     
     # Optional: transcribe blind audio to check for commands like "end"
@@ -301,7 +327,7 @@ def push_audio():
         'id':len(msgs)+1,
         'sender':sender,
         'b64':b64_data,
-        'mime':f.content_type or 'audio/wav',
+        'mime':mime,
         'ts':int(time.time()*1000),
         'transcript': transcript
     }
@@ -337,6 +363,41 @@ def index():
 @app.route('/health')
 def health():
     return jsonify({'status':'ok'})
+
+# ---------- TTS Endpoint (Better Quality) ----------
+@app.route('/tts', methods=['POST'])
+def text_to_speech():
+    data = request.get_json() or {}
+    text = data.get('text', '')
+    lang = data.get('lang', 'en')
+    
+    if not text:
+        return jsonify({'error': 'no text'}), 400
+    
+    temp_file_path = None
+    try:
+        print(f"Generating TTS for: {text}")
+        tts = gTTS(text=text, lang=lang, slow=False)
+        temp_file = tempfile.NamedTemporaryFile(delete=False, suffix='.mp3')
+        temp_file_path = temp_file.name
+        temp_file.close()
+        tts.save(temp_file_path)
+        print(f"TTS saved to: {temp_file_path}")
+        
+        # Use Flask's send_file
+        return send_file(temp_file_path, mimetype='audio/mpeg')
+    except Exception as e:
+        print(f"TTS error: {e}")
+        return jsonify({'error': str(e)}), 500
+    finally:
+        # Cleanup temp file after response is sent
+        if temp_file_path and os.path.exists(temp_file_path):
+            try:
+                # Small delay to ensure file is not in use
+                time.sleep(0.1)
+                os.unlink(temp_file_path)
+            except:
+                pass
 
 
 if __name__=='__main__':

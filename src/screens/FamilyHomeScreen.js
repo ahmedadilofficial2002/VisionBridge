@@ -1,4 +1,4 @@
-// ─── FamilyHomeScreen ─────────────────────────────────────────────────────────
+// ─── FamilyHomeScreen.js ─────────────────────────────────────────────────────────
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
@@ -10,6 +10,15 @@ import { COLORS, RADIUS, SPACING } from '../constants/theme';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import { API_BASE_URL, getActiveHelpSession, getLogs, registerPushToken } from '../services/backend';
+
+// Configure notification behavior
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowAlert: true,
+    shouldPlaySound: true,
+    shouldSetBadge: true,
+  }),
+});
 
 const POLL_INTERVAL_MS = 15_000; // refresh every 15 s
 
@@ -113,7 +122,14 @@ export default function FamilyHomeScreen({ navigation, route }) {
       }
     })();
 
-    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+    // Handle notifications received while app is in foreground
+    const foregroundSub = Notifications.addNotificationReceivedListener((notification) => {
+      console.log('[VB] Notification received:', notification);
+      Vibration.vibrate([0, 500, 200, 500]);
+    });
+
+    // Handle notification taps
+    const responseSub = Notifications.addNotificationResponseReceivedListener((response) => {
       const { data } = response.notification.request.content;
       if (data?.screen === 'FamilyHelpCall' && data?.sessionId) {
         navigation.navigate('FamilyHelpCall', { session: { sessionId: data.sessionId }, glassId });
@@ -122,7 +138,8 @@ export default function FamilyHomeScreen({ navigation, route }) {
 
     return () => {
       clearInterval(pollRef.current);
-      sub.remove();
+      foregroundSub.remove();
+      responseSub.remove();
     };
   }, [fetchLogs, glassId, navigation]);
 

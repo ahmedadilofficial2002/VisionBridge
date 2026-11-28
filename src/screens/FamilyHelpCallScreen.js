@@ -1,3 +1,4 @@
+//FamilyHelpCallScreen.js
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, StatusBar, Image,
@@ -6,11 +7,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Audio } from 'expo-av';
 import { COLORS, RADIUS, SPACING } from '../constants/theme';
 import {
-  API_BASE_URL, getLatestHelpFrame, pullHelpAudio, pushHelpAudio, endHelpSession, getActiveHelpSession,
+  getLatestHelpFrame, pullHelpAudio, pushHelpAudio, endHelpSession, getActiveHelpSession, getLogs,
 } from '../services/backend';
 
-const FRAME_PULL_MS = 1000;
-const AUDIO_PULL_MS = 1200;
+const FRAME_PULL_MS = 200; // 5 FPS
+const AUDIO_PULL_MS = 800; // Pull audio more frequently
 
 const RECORDING_OPTIONS = {
   android: {
@@ -38,7 +39,6 @@ export default function FamilyHelpCallScreen({ navigation, route }) {
   const glassId = route.params?.glassId || 'VB-0001-2024';
   const [imageUri, setImageUri] = useState(null);
   const [status, setStatus] = useState('Connecting...');
-  const [recording, setRecording] = useState(false);
   const [latestQA, setLatestQA] = useState(null);
   const frameTimer = useRef(null);
   const audioPollTimer = useRef(null);
@@ -47,6 +47,7 @@ export default function FamilyHelpCallScreen({ navigation, route }) {
   const recordingRef = useRef(null);
   const lastAudioTs = useRef(0);
   const playingRef = useRef(false);
+  const isCallActiveRef = useRef(true);
 
   useEffect(() => {
     Audio.requestPermissionsAsync();
@@ -129,35 +130,44 @@ export default function FamilyHelpCallScreen({ navigation, route }) {
       clearInterval(sessionPollTimer.current);
       clearInterval(qaPollTimer.current);
     };
-  }, [navigation, sessionId]);
+  }, [navigation, sessionId, glassId]);
 
-  const onHoldStart = async () => {
-    try {
-      const { recording: rec } = await Audio.Recording.createAsync(RECORDING_OPTIONS);
-      recordingRef.current = rec;
-      setRecording(true);
-      setStatus('Recording message...');
-    } catch {
-      setRecording(false);
-    }
-  };
+  // Continuous full-duplex recording loop
+  useEffect(() => {
+    if (!sessionId) return;
+    isCallActiveRef.current = true;
 
-  const onHoldEnd = async () => {
-    setRecording(false);
-    const rec = recordingRef.current;
-    recordingRef.current = null;
-    if (!rec) return;
-    try {
-      await rec.stopAndUnloadAsync();
-      const uri = rec.getURI();
-      if (uri && sessionId) await pushHelpAudio(sessionId, 'family', uri);
-      setStatus('Message sent');
-    } catch {
-      setStatus('Failed sending message');
-    }
-  };
+    const runContinuousRecording = async () => {
+      while (isCallActiveRef.current) {
+        try {
+          const { recording: rec } = await Audio.Recording.createAsync(RECORDING_OPTIONS);
+          await new Promise(resolve => setTimeout(resolve, 1500));
+          
+          if (!isCallActiveRef.current) {
+            await rec.stopAndUnloadAsync();
+            break;
+          }
+
+          await rec.stopAndUnloadAsync();
+          const uri = rec.getURI();
+          if (uri && sessionId) {
+            pushHelpAudio(sessionId, 'family', uri).catch(() => {});
+          }
+        } catch (err) {
+          await new Promise(resolve => setTimeout(resolve, 500));
+        }
+      }
+    };
+
+    runContinuousRecording();
+
+    return () => {
+      isCallActiveRef.current = false;
+    };
+  }, [sessionId]);
 
   const onEnd = async () => {
+    isCallActiveRef.current = false;
     try {
       await endHelpSession(sessionId, 'family');
     } catch {
@@ -190,13 +200,9 @@ export default function FamilyHelpCallScreen({ navigation, route }) {
         </Text>
       </View>
       <View style={styles.controls}>
-        <TouchableOpacity
-          style={[styles.holdBtn, recording && { borderColor: COLORS.danger }]}
-          onPressIn={onHoldStart}
-          onPressOut={onHoldEnd}
-        >
-          <Text style={styles.holdTxt}>{recording ? 'Recording...' : 'Hold to Talk'}</Text>
-        </TouchableOpacity>
+        <View style={styles.duplexIndicator}>
+          <Text style={styles.duplexTxt}>🎙️ Full Duplex Audio Active</Text>
+        </View>
         <TouchableOpacity style={styles.endBtn} onPress={onEnd}>
           <Text style={styles.endTxt}>End Connection</Text>
         </TouchableOpacity>
@@ -232,11 +238,11 @@ const styles = StyleSheet.create({
   qaQ: { color: COLORS.textSub, fontSize: 12 },
   qaA: { color: COLORS.text, fontSize: 13, fontWeight: '600' },
   controls: { padding: SPACING.md, gap: 10 },
-  holdBtn: {
-    borderWidth: 2, borderColor: COLORS.cyan, borderRadius: RADIUS.lg,
-    paddingVertical: 16, alignItems: 'center', backgroundColor: COLORS.surface2,
+  duplexIndicator: {
+    borderWidth: 1, borderColor: COLORS.success, borderRadius: RADIUS.lg,
+    paddingVertical: 16, alignItems: 'center', backgroundColor: 'rgba(0,255,0,0.05)',
   },
-  holdTxt: { color: COLORS.text, fontWeight: '700' },
+  duplexTxt: { color: COLORS.success, fontWeight: '700' },
   endBtn: {
     borderWidth: 1, borderColor: COLORS.danger, borderRadius: RADIUS.lg,
     paddingVertical: 14, alignItems: 'center', backgroundColor: 'rgba(255,0,0,0.18)',

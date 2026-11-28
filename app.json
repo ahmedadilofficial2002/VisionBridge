@@ -12,7 +12,19 @@
       }
     },
     "android": {
-      "package": "com.sweet1k.visionbridge"
+      "package": "com.sweet1k.visionbridge",
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "owner": "sweet1k",
+    "ios": {
+      "bundleIdentifier": "com.sweet1k.visionbridge",
+      "infoPlist": {
+        "NSSpeechRecognitionUsageDescription": "Allow $(PRODUCT_NAME) to use speech recognition.",
+        "NSMicrophoneUsageDescription": "Allow $(PRODUCT_NAME) to use the microphone.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
     }
   }
 }

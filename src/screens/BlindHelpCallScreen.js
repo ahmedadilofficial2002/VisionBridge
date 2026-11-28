@@ -1,6 +1,7 @@
+//BlindHelpScreen.js
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, StatusBar, Image, ActivityIndicator,
+  View, Text, StyleSheet, TouchableOpacity, StatusBar, Image, ActivityIndicator, BackHandler,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
@@ -12,8 +13,8 @@ import {
   pushHelpFrame, pullHelpAudio, pushHelpAudio, endHelpSession,
 } from '../services/backend';
 
-const FRAME_INTERVAL_MS = 1400;
-const AUDIO_PULL_MS = 1500;
+const FRAME_INTERVAL_MS = 500; // ~2 Frames per second (reduces lag)
+const AUDIO_PULL_MS = 800; // Pull audio more frequently
 
 const RECORDING_OPTIONS = {
   android: {
@@ -50,6 +51,17 @@ export default function BlindHelpCallScreen({ navigation, route }) {
   const [status, setStatus] = useState('Waiting for family...');
   const [recording, setRecording] = useState(false);
 
+  /** After SOS: stay on Blind Home; one hardware Back → Welcome (stack: Welcome → BlindHome). */
+  const goToBlindHomeWithWelcomeUnderneath = () => {
+    navigation.reset({
+      index: 1,
+      routes: [
+        { name: 'Welcome' },
+        { name: 'BlindHome', params: { glassId } },
+      ],
+    });
+  };
+
   // ── Voice End Call Handler ──
   const endCall = async () => {
     try {
@@ -58,10 +70,10 @@ export default function BlindHelpCallScreen({ navigation, route }) {
       // ignore
     }
     Speech.speak('Help call ended');
-    navigation.replace('BlindHome', { glassId });
+    goToBlindHomeWithWelcomeUnderneath();
   };
 
-  // ── Auto Microphone Loop (Hands-free) ──
+  // ── Auto Microphone Loop (Almost Always Live) ──
   const startAutoMic = async () => {
     if (recordingRef.current || !sessionId) return;
     try {
@@ -69,31 +81,50 @@ export default function BlindHelpCallScreen({ navigation, route }) {
       recordingRef.current = rec;
       setRecording(true);
       
-      // Record for 3.5 seconds, then send and restart
+      // Record for 1.5 seconds (faster chunks = less gap)
       autoMicTimer.current = setTimeout(async () => {
         if (!recordingRef.current) return;
         try {
           const r = recordingRef.current;
-          recordingRef.current = null;
-          setRecording(false);
+          // Don't set recording to false yet—keep UI showing LIVE
           await r.stopAndUnloadAsync();
           const uri = r.getURI();
+          
+          // Immediately start new recording BEFORE sending the chunk (minimal gap)
+          let newRecStarted = false;
+          if (sessionId) {
+            try {
+              const { recording: newRec } = await Audio.Recording.createAsync(RECORDING_OPTIONS);
+              recordingRef.current = newRec;
+              newRecStarted = true;
+            } catch (e) {
+              console.warn('[BlindHelpCall] Failed to restart mic:', e);
+            }
+          }
+          
+          // Now send the chunk
           if (uri && sessionId) {
             const res = await pushHelpAudio(sessionId, 'blind', uri);
-            // Check if user said "end" in their audio
             if (res?.transcript?.toLowerCase().includes('end')) {
               endCall();
               return;
             }
           }
-          // Restart loop if still in call
-          if (sessionId) startAutoMic();
-        } catch {
+          
+          // If we didn't start a new recording yet, try again
+          if (!newRecStarted && sessionId) {
+            startAutoMic();
+          }
+        } catch (e) {
+          console.warn('[BlindHelpCall] Chunk error:', e);
           if (sessionId) startAutoMic();
         }
-      }, 3500);
-    } catch {
+      }, 1500);
+    } catch (e) {
+      console.error('[BlindHelpCall] Mic start error:', e);
       setRecording(false);
+      // Try again after a short delay
+      if (sessionId) setTimeout(startAutoMic, 500);
     }
   };
 
@@ -111,7 +142,13 @@ export default function BlindHelpCallScreen({ navigation, route }) {
       startAutoMic();
     })();
 
+    const backSub = BackHandler.addEventListener('hardwareBackPress', () => {
+      endCall();
+      return true;
+    });
+
     return () => {
+      backSub.remove();
       clearTimeout(autoMicTimer.current);
       if (recordingRef.current) {
         recordingRef.current.stopAndUnloadAsync().catch(() => {});

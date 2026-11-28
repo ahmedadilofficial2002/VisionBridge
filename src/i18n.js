@@ -27,6 +27,10 @@ const resources = {
 
       // Home — Blind
       awaitingWake:  'قل "VB" للبدء',
+      blindAfterWakePrompt: 'نعم؟ كيف أستطيع مساعدتك؟',
+      blindPausedWake: 'توقف مؤقت. قل "VB" للمتابعة.',
+      wakeWordHint:  'قل "VB" أو VisionBridge، أو "Help" للطوارئ',
+      languageChanged: 'تم تغيير اللغة إلى العربية',
       listening:     'استمع إليك...',
       processing:    'جاري التحليل...',
       speaking:      'الإجابة:',
@@ -68,6 +72,10 @@ const resources = {
       wrongData:   'Invalid credentials',
 
       awaitingWake:  'Say "VB" to begin',
+      blindAfterWakePrompt: 'Yes? How can I help you?',
+      blindPausedWake: 'Paused. Say "VB" to start.',
+      wakeWordHint:  'Say "VB" or VisionBridge, or "Help" for emergency',
+      languageChanged: 'Language changed to English',
       listening:     'Listening...',
       processing:    'Analyzing scene...',
       speaking:      'Answer:',
@@ -107,6 +115,10 @@ const resources = {
       wrongData:   'Identifiants invalides',
 
       awaitingWake:  'Dites "VB" pour commencer',
+      blindAfterWakePrompt: 'Oui ? Comment puis-je vous aider ?',
+      blindPausedWake: 'En pause. Dites « VB » pour continuer.',
+      wakeWordHint:  'Dites « VB » ou VisionBridge, ou « Help » en urgence',
+      languageChanged: 'Langue changée en français',
       listening:     'À l\'écoute...',
       processing:    'Analyse en cours...',
       speaking:      'Réponse :',

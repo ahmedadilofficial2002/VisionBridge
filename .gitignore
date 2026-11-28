@@ -1,0 +1,14 @@
+node_modules/
+venv/
+.venv/
+.expo/
+__pycache__/
+*.pyc
+.env*
+*.log
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision
+credentials.json

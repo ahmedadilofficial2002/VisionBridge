@@ -2,7 +2,7 @@
 // ⚠️  Set this to your current Flask server LAN IP.
 // Your IP can change between Wi-Fi reconnects (e.g., 192.168.1.6 -> 192.168.1.2).
 // this should be the ip address of where the flask server is running
-export const API_BASE_URL = 'http://10.92.178.146:5001';
+export const API_BASE_URL = 'http://192.168.1.3:5001';
 
 // ── Health check ─────────────────────────────────────────────────────────────
 export const checkHealth = async (timeoutMs = 4000) => {
@@ -29,12 +29,12 @@ export const detectScene = async (imageUri, question, lang = 'en') => {
   const formData = new FormData();
 
   formData.append('image', {
-    uri:  imageUri,
+    uri: imageUri,
     name: 'photo.jpg',
     type: 'image/jpeg',
   });
   formData.append('question', question);
-  formData.append('lang',     lang);
+  formData.append('lang', lang);
 
   const controller = new AbortController();
   // Vision + Ollama can take a while on first run / slower machines.
@@ -42,11 +42,11 @@ export const detectScene = async (imageUri, question, lang = 'en') => {
 
   try {
     const res = await fetch(`${API_BASE_URL}/detect`, {
-      method:  'POST',
-      body:    formData,
+      method: 'POST',
+      body: formData,
       // IMPORTANT: don't set Content-Type manually for FormData in RN
       // (it can omit the boundary and break the upload).
-      signal:  controller.signal,
+      signal: controller.signal,
     });
     clearTimeout(timer);
 
@@ -102,9 +102,9 @@ export const transcribeAudio = async (audioUri, lang = 'en') => {
 export const logSession = async (glassId, question, answer) => {
   try {
     await fetch(`${API_BASE_URL}/log`, {
-      method:  'POST',
+      method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body:    JSON.stringify({ glassId, question, answer, ts: Date.now() }),
+      body: JSON.stringify({ glassId, question, answer, ts: Date.now() }),
     });
   } catch {
     // non-critical, silently fail
